@@ -10,6 +10,8 @@ enum background_mode parse_background_mode(const char *mode) {
 		return BACKGROUND_MODE_FILL;
 	} else if (strcmp(mode, "fit") == 0) {
 		return BACKGROUND_MODE_FIT;
+	} else if (strcmp(mode, "fit_extend") == 0) {
+		return BACKGROUND_MODE_FIT_EXTEND;
 	} else if (strcmp(mode, "center") == 0) {
 		return BACKGROUND_MODE_CENTER;
 	} else if (strcmp(mode, "tile") == 0) {
@@ -115,6 +117,7 @@ void render_background_image(cairo_t *cairo, cairo_surface_t *image,
 		cairo_pattern_destroy(pattern);
 		break;
 	}
+	case BACKGROUND_MODE_FIT_EXTEND: // see render_fit_extend()
 	case BACKGROUND_MODE_SOLID_COLOR:
 	case BACKGROUND_MODE_INVALID:
 		assert(0);

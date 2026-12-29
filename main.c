@@ -9,6 +9,7 @@
 #include <wayland-client.h>
 #include "background-image.h"
 #include "cairo_util.h"
+#include "fit-extend.h"
 #include "log.h"
 #include "pool-buffer.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -67,6 +68,7 @@ struct swaybg_output_config {
 	struct swaybg_image *image;
 	enum background_mode mode;
 	uint32_t color;
+	struct fit_extend_options fit_extend;
 	struct wl_list link;
 };
 
@@ -128,7 +130,10 @@ static struct wl_buffer *draw_buffer(const struct swaybg_output *output,
 	cairo_set_source_u32(cairo, bg_color);
 	cairo_paint(cairo);
 
-	if (surface) {
+	if (surface && output->config->mode == BACKGROUND_MODE_FIT_EXTEND) {
+		render_fit_extend(cairo, surface,
+			&output->config->fit_extend, buffer_width, buffer_height);
+	} else if (surface) {
 		render_background_image(cairo, surface,
 			output->config->mode, buffer_width, buffer_height);
 	}
@@ -465,6 +470,7 @@ static bool store_swaybg_output_config(struct swaybg_state *state,
 			if (config->mode != BACKGROUND_MODE_INVALID) {
 				oc->mode = config->mode;
 			}
+			fit_extend_options_merge(&oc->fit_extend, &config->fit_extend);
 			return false;
 		}
 	}
@@ -472,6 +478,9 @@ static bool store_swaybg_output_config(struct swaybg_state *state,
 	wl_list_insert(&state->configs, &config->link);
 	return true;
 }
+
+// Values for long options without a short form, outside the range of char
+#define FIT_EXTEND_OPT_BASE 256
 
 static void parse_command_line(int argc, char **argv,
 		struct swaybg_state *state) {
@@ -482,6 +491,22 @@ static void parse_command_line(int argc, char **argv,
 		{"mode", required_argument, NULL, 'm'},
 		{"output", required_argument, NULL, 'o'},
 		{"version", no_argument, NULL, 'v'},
+		{"desaturate", required_argument, NULL,
+			FIT_EXTEND_OPT_BASE + FIT_EXTEND_DESATURATE},
+		{"dim", required_argument, NULL,
+			FIT_EXTEND_OPT_BASE + FIT_EXTEND_DIM},
+		{"feather", required_argument, NULL,
+			FIT_EXTEND_OPT_BASE + FIT_EXTEND_FEATHER},
+		{"shadow", required_argument, NULL,
+			FIT_EXTEND_OPT_BASE + FIT_EXTEND_SHADOW},
+		{"shadow-size", required_argument, NULL,
+			FIT_EXTEND_OPT_BASE + FIT_EXTEND_SHADOW_SIZE},
+		{"thumb", required_argument, NULL,
+			FIT_EXTEND_OPT_BASE + FIT_EXTEND_THUMB},
+		{"thumb-blur", required_argument, NULL,
+			FIT_EXTEND_OPT_BASE + FIT_EXTEND_THUMB_BLUR},
+		{"vignette", required_argument, NULL,
+			FIT_EXTEND_OPT_BASE + FIT_EXTEND_VIGNETTE},
 		{0, 0, 0, 0}
 	};
 
@@ -496,11 +521,25 @@ static void parse_command_line(int argc, char **argv,
 		"  -v, --version          Show the version number and quit.\n"
 		"\n"
 		"Background Modes:\n"
-		"  stretch, fit, fill, center, tile, or solid_color\n";
+		"  stretch, fit, fit_extend, fill, center, tile, or solid_color\n"
+		"\n"
+		"Options for fit_extend, which fills the space next to the image\n"
+		"with a blurred copy:\n"
+		"  --desaturate <0..1>    Remove color from the fill (default: 0).\n"
+		"  --dim <0..1>           Darken the fill (default: 0).\n"
+		"  --feather <pixels>     Blend the image edge into the fill (default: 0).\n"
+		"  --shadow <0..1>        Opacity of the image's shadow (default: 0.4).\n"
+		"  --shadow-size <%>      Shadow size, relative to the length of the\n"
+		"                         image edge (default: 1.5).\n"
+		"  --thumb <pixels>       Size of the thumbnail to blur (default: 64).\n"
+		"  --thumb-blur <pixels>  Blur radius in the thumbnail (default: 2).\n"
+		"  --vignette <0..1>      Darken the fill towards the screen edge\n"
+		"                         (default: 0).\n";
 
 	struct swaybg_output_config *config = calloc(1, sizeof(struct swaybg_output_config));
 	config->output = strdup("*");
 	config->mode = BACKGROUND_MODE_INVALID;
+	fit_extend_options_init(&config->fit_extend);
 	wl_list_init(&config->link); // init for safe removal
 
 	int c;
@@ -509,6 +548,13 @@ static void parse_command_line(int argc, char **argv,
 		c = getopt_long(argc, argv, "c:hi:m:o:v", long_options, &option_index);
 		if (c == -1) {
 			break;
+		}
+		if (c >= FIT_EXTEND_OPT_BASE) {
+			if (!fit_extend_options_parse(&config->fit_extend,
+					c - FIT_EXTEND_OPT_BASE, optarg)) {
+				exit(EXIT_FAILURE);
+			}
+			continue;
 		}
 		switch (c) {
 		case 'c':  // color
@@ -535,6 +581,7 @@ static void parse_command_line(int argc, char **argv,
 			config = calloc(1, sizeof(struct swaybg_output_config));
 			config->output = strdup(optarg);
 			config->mode = BACKGROUND_MODE_INVALID;
+			fit_extend_options_init(&config->fit_extend);
 			wl_list_init(&config->link);  // init for safe removal
 			break;
 		case 'v':  // version

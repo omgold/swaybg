@@ -28,6 +28,7 @@ if is_freebsd
 endif
 
 rt = cc.find_library('rt')
+math = cc.find_library('m', required: false)
 
 wayland_client = dependency('wayland-client')
 wayland_protos = dependency('wayland-protocols', version: '>=1.31')
@@ -92,6 +93,7 @@ executable(
 	[
 		'background-image.c',
 		'cairo.c',
+		'fit-extend.c',
 		'log.c',
 		'main.c',
 		'pool-buffer.c',
@@ -100,6 +102,7 @@ executable(
 	include_directories: 'include',
 	dependencies: [
 		cairo,
+		math,
 		rt,
 		gdk_pixbuf,
 		wayland_client,
